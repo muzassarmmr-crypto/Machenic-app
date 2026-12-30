@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Highway Mechanic Demo</title>
+<meta name="claude:search" content="A demo of a highway roadside assistance app in Hinglish. A person picks a vehicle and problem, books a sample mechanic, shares an OTP, pays a bill and rates. It has mechanic, fleet and admin tabs.">
+<style>
+:root{--bg:#f1f3f5;--card:#fff;--fg:#212529;--line:#ced4da;--main:#c2410c}
+@media (prefers-color-scheme:dark){:root{--bg:#141517;--card:#212327;--fg:#f1f3f5;--line:#495057}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main,nav,header{max-width:520px;margin:auto;padding:8px 12px}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+h1{font-size:20px;margin:4px 0}h2{font-size:17px;margin:4px 0 8px}
+button,input,select,.a{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:10px}
+input,select{width:100%;box-sizing:border-box;margin:4px 0}
+.big,.a{display:block;width:100%;box-sizing:border-box;margin-top:8px;background:var(--main);border-color:var(--main);color:#fff;font-weight:700;text-align:center;text-decoration:none}
+button.on{background:#1864ab;border-color:#1864ab;color:#fff}button:disabled{opacity:.5}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.road{position:relative;height:56px;background:#495057;border-radius:8px}.road span{position:absolute;top:12px;font-size:26px}
+#tabs{position:fixed;left:0;right:0;bottom:0;margin:auto;flex-wrap:nowrap;background:var(--card);border-top:1px solid var(--line);padding-bottom:calc(8px + env(safe-area-inset-bottom))}#tabs[hidden]{display:none}#tabs button{flex:1}#app{padding-bottom:90px}
+.steps{display:flex;gap:4px;list-style:none;padding:0;margin:0}.steps li{flex:1;font-size:12px;text-align:center;border-top:5px solid var(--line);padding-top:3px}.steps li.on{border-color:#2b8a3e;font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tiles span{display:block;font-size:40px;line-height:1.3}
+img{max-width:100%;border-radius:8px}small{opacity:.8}
+</style>
+</head>
+<body>
+<header><h1>🛠️ Highway Mechanic</h1><small>Demo: mechanic aur rate nakli hain. Koi asli mechanic nahi aayega. Emergency mein 112 par call karein.</small></header>
+<main id="app"></main>
+<nav class="row" id="tabs"></nav>
+<script>
+const V={bike:['Bike',1],auto:['Auto',1.3],car:['Car / Cab',2],tractor:['Tractor',2.5],bus:['Bus',3.5],truck:['Truck',4]};
+const P={puncture:'Puncture',battery:'Battery / Jump start',engine:'Engine kharabi',towing:'Towing (crane)',fuel:'Petrol / Diesel',ev:'EV madad'};
+const START={tab:'Grahak',v:'car',p:'puncture',place:'',job:null,past:[],ratings:[5,4],online:true,verified:true,complaints:[],fleet:[],rates:{puncture:150,battery:200,engine:400,towing:800,fuel:120,ev:350},msg:'',lang:'hing',mechPhone:'',wallet:0,pay:'Cash',user:null,coupon:'',chat:[]};
+let S={...START};
+try{S={...START,...JSON.parse(localStorage.getItem('hm-web-1')||'{}')}}catch(e){}
+if(window.claude?.hot?.data?.S)S=window.claude.hot.data.S;
+window.claude?.hot?.snapshot?.(()=>({S}));
+let photo='';
+const T=(a,h,e)=>S.lang==='hi'?h:S.lang==='en'?e:a;
+const VN={bike:['बाइक','Bike'],auto:['ऑटो','Auto'],car:['कार / कैब','Car / Cab'],tractor:['ट्रैक्टर','Tractor'],bus:['बस','Bus'],truck:['ट्रक','Truck']};
+const PN={puncture:['पंचर','Puncture'],battery:['बैटरी / जम्प स्टार्ट','Battery / Jump start'],engine:['इंजन खराबी','Engine problem'],towing:['टोइंग (क्रेन)','Towing (crane)'],fuel:['पेट्रोल / डीज़ल','Petrol / Diesel'],ev:['EV मदद','EV help']};
+const PIC={bike:'🏍️',auto:'🛺',car:'🚗',tractor:'🚜',bus:'🚌',truck:'🚛'};
+const vn=k=>S.lang==='hi'?VN[k][0]:V[k][0];
+const pn=k=>S.lang==='hi'?PN[k][0]:S.lang==='en'?PN[k][1]:P[k];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const night=()=>{const h=new Date().getHours();return h>=21||h<6};
+const price=()=>Math.round(S.rates[S.p]*V[S.v][1]*(night()?1.5:1));
+const avg=()=>(S.ratings.reduce((a,b)=>a+b,0)/S.ratings.length).toFixed(1);
+const card=(h,b)=>`<section class="card"><h2>${h}</h2>${b}</section>`;
+const big=(label,act,off)=>`<button class="big" data-act="${act}" ${off?'disabled':''}>${label}</button>`;
+const chips=(obj,key,f)=>`<div class="row">${Object.entries(obj).map(([k,x])=>`<button class="${S[key]===k?'on':''}" data-act="set" data-k="${key}" data-val="${k}">${f(x,k)}</button>`).join('')}</div>`;
+const what=j=>`${PIC[j.v]} ${vn(j.v)} • ${pn(j.p)}`;
+const status=j=>({requested:T('Mechanic ka intezaar','मैकेनिक का इंतज़ार','Waiting for mechanic'),accepted:T('Mechanic aa raha hai','मैकेनिक आ रहा है','Mechanic on the way'),working:T('Kaam chal raha hai','काम चल रहा है','Work in progress'),done:T('Payment baaki','भुगतान बाकी','Payment due'),paid:T('Payment ho gaya, rating baaki','भुगतान हो गया, रेटिंग बाकी','Paid, rating due')})[j.st];
+const STEPS=['requested','accepted','working','done','paid'];
+const bar=j=>`<ol class="steps">${[T('Bheja','भेजा','Sent'),T('Raaste mein','रास्ते में','On way'),T('Kaam','काम','Work'),'Payment',T('Poora','पूरा','Done')].map((n,i)=>`<li class="${i<=STEPS.indexOf(j.st)?'on':''}" ${i===STEPS.indexOf(j.st)?'aria-current="step"':''}>${n}</li>`).join('')}</ol>`;
+const swap=(role,label)=>`<button class="big" data-act="swap:${role}">${label}</button>`;
+function login(){
+  return card(T('Login (demo)','लॉगिन (डेमो)','Login (demo)'),`<input id="uname" placeholder="${T('Aapka naam','आपका नाम','Your name')}"><input id="uphone" type="tel" inputmode="numeric" maxlength="10" placeholder="${T('10 ank ka mobile number','10 अंकों का मोबाइल नंबर','10-digit mobile number')}">
+    <p><small>${T('Demo hai: OTP SMS nahi aata, number sirf isi phone mein rehta hai. Koi bhi 10 ank likh sakte hain.','डेमो है: OTP SMS नहीं आता, नंबर सिर्फ़ इसी फ़ोन में रहता है। कोई भी 10 अंक लिख सकते हैं।','Demo: no SMS is sent and the number stays on this phone. Any 10 digits work.')}</small></p>
+    ${big(T('Grahak login','ग्राहक लॉगिन','Customer login'),'login:customer')}${big(T('Mechanic login','मैकेनिक लॉगिन','Mechanic login'),'login:mechanic')}`)+
+    card(T('Bhasha','भाषा','Language'),`<div class="row">${[['hing','Hinglish'],['hi','हिंदी'],['en','English']].map(([v,n])=>`<button class="${S.lang===v?'on':''}" data-act="set" data-k="lang" data-val="${v}">${n}</button>`).join('')}</div>`);
+}
+const off=()=>S.coupon==='DEMO50'?50:0;
+const total=j=>j.labour+j.parts-(j.off||0);
+const person=j=>`<p><b>Demo Mechanic</b> ⭐ ${avg()} • ${T('Bike se aayega','बाइक से आएगा','Coming by bike')}<br>${j.st==='accepted'?`ETA: ~${Math.max(1,Math.ceil((72-j.pos)/10))} min`:''}</p>`;
+const chat=me=>`<details ${S.chat.length?'open':''}><summary>💬 ${T('Message','मैसेज','Message')} (demo)</summary>${S.chat.map(c=>`<p><b>${c[0]}:</b> ${esc(c[1])}</p>`).join('')}<div class="row">${(me==='Mechanic'?[T('Raaste mein hoon','रास्ते में हूँ','On my way'),T('Pahunch gaya','पहुँच गया','I have arrived'),T('Location bataiye','लोकेशन बताइए','Where exactly?')]:[T('Jaldi aaiye','जल्दी आइए','Please hurry'),T('Main gaadi ke paas hoon','मैं गाड़ी के पास हूँ','I am at the vehicle'),T('Spare tyre hai','स्पेयर टायर है','I have a spare tyre')]).map(m=>`<button data-act="say:${me}" data-msg="${m}">${m}</button>`).join('')}</div><input id="msg" maxlength="200" placeholder="${T('Message likhein','मैसेज लिखें','Type a message')}">${big(T('Bhejein','भेजें','Send'),'send:'+me)}</details>${callBtn(me)}`;
+const callBtn=me=>{const n=me==='Mechanic'?S.user.phone:S.mechPhone, who=me==='Mechanic'?T('Grahak','ग्राहक','Customer'):'Mechanic';
+  return n?`<a class="a" href="tel:${esc(n)}">📞 ${who} ${T('ko call karein','को कॉल करें','call')}: ${esc(n)}</a>`:`<p><small>${T('Demo mechanic ka number nahi hai. Admin panel mein apna test number daalein.','डेमो मैकेनिक का नंबर नहीं है। Admin panel में अपना टेस्ट नंबर डालें।','No demo mechanic number. Add a test number in the Admin panel.')}</small></p>`}
+const help=()=>card(T('Sawaal jawab','सवाल जवाब','FAQ'),[[T('Rate kaise banta hai?','रेट कैसे बनता है?','How is the price set?'),T('Gaadi, samasya aur din/raat se. Aane ka kharcha nahi, spare parts alag.','गाड़ी, समस्या और दिन/रात से। आने का खर्च नहीं, स्पेयर पार्ट्स अलग।','By vehicle, problem and day/night. No visit charge, parts extra.')],[T('OTP kab dena hai?','OTP कब देना है?','When do I share the OTP?'),T('Jab mechanic aapke paas pahunch jaye.','जब मैकेनिक आपके पास पहुँच जाए।','Only when the mechanic reaches you.')],[T('Zyada paise maange to?','ज़्यादा पैसे माँगे तो?','Asked for extra money?'),T('Neeche shikayat likhein.','नीचे शिकायत लिखें।','Write a complaint below.')]].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join(''));
+const tiles=()=>`<div class="tiles">${Object.keys(V).map(k=>`<button class="${S.v===k?'on':''}" data-act="set" data-k="v" data-val="${k}" aria-pressed="${S.v===k}"><span aria-hidden="true">${PIC[k]}</span>${vn(k)}</button>`).join('')}</div>`;
+function orders(){
+  const j=S.job;
+  return card(T('Chalu order','चालू ऑर्डर','Current order'),j?`<p>${what(j)}<br>📍 ${esc(j.place)}<br><b>${status(j)}</b><br>₹${total(j)}</p>${big(T('Order kholein','ऑर्डर खोलें','Open order'),'set" data-k="tab" data-val="Grahak')}`:`<p>${T('Koi chalu order nahi.','कोई चालू ऑर्डर नहीं।','No current order.')}</p>`)+
+  card(T('Purane order','पुराने ऑर्डर','Past orders'),S.past.map((x,i)=>x.cancelled?`<p>${x.date} • ${what(x)}<br>${T('Cancel','रद्द','Cancelled')}: ${esc(x.why)}</p>`:`<p>${x.date} • ${what(x)}<br>${T('Mazdoori','मज़दूरी','Labour')} ₹${x.labour} + parts ₹${x.parts} ${x.off?` − coupon ₹${x.off}`:''} = <b>₹${total(x)}</b> (${x.method})<br><button data-act="bill:${i}">${T('Bill copy karein (WhatsApp ke liye)','बिल कॉपी करें (WhatsApp के लिए)','Copy bill (for WhatsApp)')}</button></p>`).join('')||`<p>${T('Abhi kuch nahi.','अभी कुछ नहीं।','Nothing yet.')}</p>`);
+}
+function settings(){
+  const opt=(k,o)=>`<div class="row">${o.map(([v,n])=>`<button class="${S[k]===v?'on':''}" data-act="set" data-k="${k}" data-val="${v}">${n}</button>`).join('')}</div>`;
+  return card(T('Bhasha','भाषा','Language'),opt('lang',[['hing','Hinglish'],['hi','हिंदी'],['en','English']]))+
+   card(T('Payment ka tarika','भुगतान का तरीका','Payment method'),opt('pay',[['Cash','💵 Cash'],['UPI','📱 UPI'],['Wallet','👛 Wallet']])+`<p>Demo wallet: ₹${S.wallet}</p><button data-act="topup">+ ₹500 (demo)</button>`+`<p><small>${T('Demo hai: koi paisa nahi katega.','डेमो है: कोई पैसा नहीं कटेगा।','Demo only: no money is charged.')}</small></p>`)+
+   card('Account',`<p>${esc(S.user.name)} • ${esc(S.user.phone)}</p>${big('Logout','logout')}`)+
+   card('Business (demo)',big('Fleet panel','set" data-k="tab" data-val="Fleet')+big('Admin panel','set" data-k="tab" data-val="Admin'));
+}
+
+function customer(){
+  const j=S.job; let h='';
+  if(!j){
+    h+=card(T('Aap kahan hain?','आप कहाँ हैं?','Where are you?'),`<input id="place" placeholder="${T('Jaise: NH-44, km 210','जैसे: NH-44, km 210','e.g. NH-44, km 210')}" value="${esc(S.place)}"><small>${T('Is web demo mein GPS aur asli map nahi hai.','इस वेब डेमो में GPS और असली मैप नहीं है।','This web demo has no GPS or real map.')}</small>`);
+    h+=card(T('Gaadi','गाड़ी','Vehicle'),tiles());
+    h+=card(T('Samasya','समस्या','Problem'),chips(P,'p',(x,k)=>`${pn(k)} ₹${S.rates[k]}+`)+`<small>Photo (optional)</small><input type="file" accept="image/*" id="photo">${photo?`<img src="${photo}" alt="gaadi ki photo">`:''}
+      <h2>${T('Andaazan mazdoori','अंदाज़न मज़दूरी','Estimated labour')}: ₹${price()}</h2><p><b>${T('Aane ka koi kharcha nahi. ETA ~8 min','आने का कोई खर्च नहीं। ETA ~8 min','No visit charge. ETA ~8 min')}</b></p>
+      <input id="coupon" placeholder="${T('Coupon code (demo: DEMO50)','कूपन कोड (डेमो: DEMO50)','Coupon (demo: DEMO50)')}" value="${esc(S.coupon)}">${off()?`<p><b>₹50 ${T('chhoot lagegi','की छूट लगेगी','off')}</b></p>`:''}<small>${night()?T('Raat ka rate (1.5x). ','रात का रेट (1.5x)। ','Night rate (1.5x). '):''}${T('Spare parts ka paisa alag.','स्पेयर पार्ट्स का पैसा अलग।','Spare parts extra.')}</small>${big(T('Mechanic bulayein (24/7)','मैकेनिक बुलाएँ (24/7)','Call mechanic (24/7)'),'book',!(S.online&&S.verified))}${S.online&&S.verified?'':`<p>${T('Abhi koi mechanic online nahi.','अभी कोई मैकेनिक ऑनलाइन नहीं।','No mechanic online.')}</p>`}`);
+  }else{
+    let b=`${bar(j)}<p>${what(j)}<br>📍 ${esc(j.place)}</p><div class="road" aria-label="mechanic ki doori"><span style="right:8px">${PIC[j.v]}</span><span style="left:${j.pos}%">🔧</span></div>`;
+    b+=person(j); if(j.st==='accepted'||j.st==='working')b+=chat('Grahak');
+    if(j.st==='requested')b+=`<p>${T('Mechanic ke haan karne ka intezaar. Demo ke liye neeche wala button dabayein.','मैकेनिक के हाँ करने का इंतज़ार। डेमो के लिए नीचे वाला बटन दबाएँ।','Waiting for mechanic. For the demo, use the button below.')}</p>`;
+    if(j.st==='accepted')b+=`<h2>OTP: ${j.otp}</h2><p>${T('Mechanic ke pahunchne par hi OTP batayein.','मैकेनिक के पहुँचने पर ही OTP बताएँ।','Share OTP only when the mechanic arrives.')}</p>`;
+    if(j.st==='requested'||j.st==='accepted')b+=swap('mechanic',T('Demo: Mechanic ban kar dekhein','डेमो: मैकेनिक बनकर देखें','Demo: view as mechanic'));
+    if(j.st==='requested'||j.st==='accepted')b+=`<label>${T('Cancel ki wajah','रद्द करने की वजह','Reason to cancel')}<select id="why"><option value="">${T('Chunein','चुनें','Choose')}</option>${[T('Gaadi theek ho gayi','गाड़ी ठीक हो गई','Vehicle is fixed'),T('Mechanic mein der','मैकेनिक में देर','Mechanic is late'),T('Galti se bheja','गलती से भेजा','Sent by mistake'),T('Rate zyada hai','रेट ज़्यादा है','Price too high')].map(x=>`<option>${x}</option>`).join('')}</select></label>`+big(T('Request cancel karein','रिक्वेस्ट रद्द करें','Cancel request'),'cancel');
+    if(j.st==='working')b+=`<p>${status(j)}</p>`+swap('mechanic',T('Demo: Mechanic ban kar dekhein','डेमो: मैकेनिक बनकर देखें','Demo: view as mechanic'));
+    if(j.st==='done')b+=`<p>${T('Mazdoori','मज़दूरी','Labour')}: ₹${j.labour}<br>Spare parts: ₹${j.parts}${j.off?`<br>Coupon: −₹${j.off}`:''}</p><h2>Total: ₹${total(j)}</h2>${big(`${S.pay} ${T('se payment karein (demo)','से भुगतान करें (डेमो)','payment (demo)')}`,'pay:'+S.pay)}${big(T('Payment tarika badlein','भुगतान तरीका बदलें','Change method'),'set" data-k="tab" data-val="Settings')}`;
+    if(j.st==='paid')b+=`<p>${T('Rating dein','रेटिंग दें','Rate')}:</p><div class="row">${[1,2,3,4,5].map(n=>`<button data-act="rate:${n}">${n}⭐</button>`).join('')}</div>${big(T('Rating baad mein','रेटिंग बाद में','Skip rating'),'rate:0')}`;
+    h+=card(T('Aapki request','आपकी रिक्वेस्ट','Your request'),b);
+  }
+  const text=`HELP ${V[S.v][0]} ${P[S.p]} ${S.place}`;
+  h+=`<button class="big" style="background:#c92a2a;border-color:#c92a2a" data-act="sos">🆘 SOS</button>`+(S.sos?card('SOS',`<p>${T('SOS apne aap kisi ko khabar nahi bhejta. Neeche call karein.','SOS अपने आप किसी को ख़बर नहीं भेजता। नीचे कॉल करें।','SOS does not alert anyone by itself. Call below.')}</p><a class="a" href="tel:112">112</a><p>📍 ${esc(S.place||'-')}</p>`):'');
+  h+=card(T('Madad','मदद','Help'),`<a class="a" href="tel:112">${T('Emergency','आपातकाल','Emergency')} 112</a><a class="a" href="tel:108">${T('Ambulance 108 (kai rajyon mein)','एम्बुलेंस 108 (कई राज्यों में)','Ambulance 108 (many states)')}</a><a class="a" href="tel:1033">${T('Highway helpline','हाईवे हेल्पलाइन','Highway helpline')} 1033</a>
+    <p><small>${T('Call na lage to number khud dial karein. SMS ke liye message copy karein:','कॉल न लगे तो नंबर खुद डायल करें। SMS के लिए मैसेज कॉपी करें:','If the call fails, dial the number. Copy this for SMS:')}</small></p><input readonly value="${esc(text)}">${big(T('Message copy karein','मैसेज कॉपी करें','Copy message'),'copy')}
+    <div class="row">${['petrol pump','dhaba','hospital'].map(q=>`<a href="https://www.google.com/maps/search/${encodeURIComponent(q+' near me')}" target="_blank" rel="noopener" style="color:inherit">${T('Paas ka','पास का','Nearby')} ${q}</a>`).join(' ')}</div>`);
+  h+=help();
+  h+=card(T('Shikayat','शिकायत','Complaint'),`<input id="complaint" placeholder="${T('Jaise: zyada paise maange','जैसे: ज़्यादा पैसे माँगे','e.g. asked extra money')}">${big(T('Bhejein (demo)','भेजें (डेमो)','Send (demo)'),'complain')}`);
+  return h;
+}
+function mechanic(){
+  const j=S.job;
+  let h=card('Demo Mechanic',`<p>${S.verified?'✅ Verified':'❌ Verify hona baaki'} • ⭐ ${avg()}</p><button class="${S.online?'on':''}" data-act="online">${S.online?'Online':'Offline'}</button><h2>Kamai (bina parts): ₹${S.past.reduce((a,x)=>a+(x.cancelled?0:x.labour),0)+(j&&j.st==='paid'?j.labour:0)}</h2>`);
+  let b='<p>Abhi koi kaam nahi.</p>';
+  if(j){
+    b=`${bar(j)}<p>${what(j)}<br>📍 ${esc(j.place)}<br>Mazdoori: ₹${j.labour}</p>${photo?`<img src="${photo}" alt="gaadi ki photo">`:''}`;
+    if(j.st==='requested')b+=big('Accept karein','accept')+big('Mana karein','reject');
+    if(j.st==='accepted')b+=big('Aage badhein (demo tracking)','move')+`<input id="otp" inputmode="numeric" maxlength="4" placeholder="Grahak ka OTP">`+big('Kaam shuru karein','start');
+    if(j.st==='working')b+=`<input id="parts" type="number" min="0" inputmode="numeric" placeholder="Spare parts ₹ (ho to)">`+big('Kaam poora, bill bhejein','done');
+    if(j.st==='done')b+='<p>Bhugtaan ka intezaar. </p>';
+    if(j.st==='done'||j.st==='accepted')b+=swap('customer',j.st==='done'?'Demo: Grahak ban kar payment karein':'Demo: Grahak ka OTP dekhein');
+    if(j.st==='paid')b+='<p>Paisa mil gaya.</p>';
+    if(j.st==='accepted'||j.st==='working')b+=chat('Mechanic');
+    if(j.st!=='done'&&j.st!=='accepted')b+=swap('customer','Demo: Grahak screen par jayein');
+  }
+  return card('Kaam',b)+h;
+}
+function fleet(){
+  return card('Truck / fleet ki gaadiyan',`<input id="num" placeholder="Gaadi number"><select id="type">${Object.entries(V).map(([k,x])=>`<option value="${k}">${x[0]}</option>`).join('')}</select>${big('Jodein','add')}`)+
+    S.fleet.map((f,i)=>card(`${esc(f.num)} • ${V[f.v][0]}`,`<p>Kul kharcha: ₹${S.past.filter(x=>x.num===f.num&&!x.cancelled).reduce((a,x)=>a+total(x),0)}</p>${big('Iske liye madad','help:'+i,!!S.job)}`)).join('');
+}
+function admin(){
+  return card('Mechanic ka test number',`<input type="tel" id="mphone" maxlength="10" value="${esc(S.mechPhone)}" placeholder="10 ank">`)+card('Mechanic jaanch',`<button class="${S.verified?'on':''}" data-act="verify">${S.verified?'Verified ✅':'Verify karein'}</button>`)+
+    card('Rate list (bike ka base rate ₹)',Object.entries(P).map(([k,n])=>`<label>${n}<input type="number" min="0" data-rate="${k}" value="${S.rates[k]}"></label>`).join(''))+
+    card('Shikayatein',S.complaints.map(c=>`<p>• ${esc(c)}</p>`).join('')||'<p>Koi nahi.</p>');
+}
+const TABS={Grahak:customer,Orders:orders,Settings:settings,Mechanic:mechanic,Fleet:fleet,Admin:admin};
+const save=()=>{try{localStorage.setItem('hm-web-1',JSON.stringify(S))}catch(e){}};
+function draw(){
+  save();
+  const role=S.user?.role;
+  const nav=role==='mechanic'?{Mechanic:T('🔧 Kaam','🔧 काम','🔧 Jobs'),Settings:T('⚙️ Setting','⚙️ सेटिंग','⚙️ Settings')}:{Grahak:T('🏠 Home','🏠 होम','🏠 Home'),Orders:T('📋 Orders','📋 ऑर्डर','📋 Orders'),Settings:T('⚙️ Setting','⚙️ सेटिंग','⚙️ Settings')};
+  $('tabs').hidden=!role;
+  $('tabs').innerHTML=Object.entries(nav).map(([t,n])=>`<button class="${S.tab===t?'on':''}" data-act="set" data-k="tab" data-val="${t}">${n}</button>`).join('');
+  $('app').innerHTML=(S.msg?`<p class="card" role="status">${esc(S.msg)}</p>`:'')+(role?(TABS[S.tab]||customer)():login());
+}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]'); if(!el)return;
+  const [a,arg]=el.dataset.act.split(':'), j=S.job; S.msg='';
+  if(a==='set'){S[el.dataset.k]=el.dataset.val;if(el.dataset.k==='tab')scrollTo(0,0)}
+  if(a==='book'){ S.chat=[]; if(!S.place.trim())S.msg='Pehle likhein ki aap kahan hain.';
+    else S.job={v:S.v,p:S.p,place:S.place,num:S.num||'',labour:price(),off:off(),parts:0,pos:2,st:'requested',otp:String(1000+Math.floor(Math.random()*9000))}; }
+  if(a==='cancel'){ if(!$('why').value)S.msg=T('Pehle cancel ki wajah chunein.','पहले रद्द करने की वजह चुनें।','Choose a reason first.');
+    else {S.past.unshift({...j,cancelled:true,why:$('why').value,date:new Date().toLocaleDateString('en-IN')});S.job=null;S.num='';photo=''} }
+  if(a==='login'){const n=$('uname').value.trim(),m=$('uphone').value.trim();
+    if(!n||!/^\d{10}$/.test(m))S.msg=T('Naam aur 10 ank ka number likhein.','नाम और 10 अंकों का नंबर लिखें।','Enter name and a 10-digit number.');
+    else {S.user={name:n,phone:m,role:arg};S.tab=arg==='mechanic'?'Mechanic':'Grahak'}}
+  if(a==='logout')S.user=null;
+  if(a==='swap'){S.user.role=arg;S.tab=arg==='mechanic'?'Mechanic':'Grahak';scrollTo(0,0)}
+  if(a==='bill'){const x=S.past[+arg],t=`Highway Mechanic DEMO bill\n${x.date} ${vn(x.v)} - ${pn(x.p)}\nMazdoori Rs ${x.labour} + parts Rs ${x.parts} ${x.off?' - coupon Rs '+x.off:''} = Rs ${total(x)} (${x.method})\nDemo: asli payment nahi`;
+    const fail=()=>{S.msg=t;draw();scrollTo(0,0)};
+    if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>{S.msg=T('Bill copy ho gaya, WhatsApp mein paste karein.','बिल कॉपी हो गया, WhatsApp में पेस्ट करें।','Bill copied, paste it in WhatsApp.');draw();scrollTo(0,0)}).catch(fail);else fail();
+    return;}
+  if(a==='accept')j.st='accepted';
+  if(a==='reject'){S.past.unshift({...j,cancelled:true,why:T('Mechanic ne mana kiya','मैकेनिक ने मना किया','Mechanic declined'),date:new Date().toLocaleDateString('en-IN')});S.job=null;S.num='';S.msg='Request mana kar di.'}
+  if(a==='say')S.chat.push([arg,el.dataset.msg]);
+  if(a==='send'&&$('msg').value.trim())S.chat.push([arg,$('msg').value.trim()]);
+  if(a==='sos')S.sos=!S.sos;
+  if(a==='topup'){S.wallet+=500}
+  if(a==='move')j.pos=Math.min(72,j.pos+23);
+  if(a==='start'){ if($('otp').value===j.otp)j.st='working'; else S.msg='Galat OTP.'; }
+  if(a==='done'){j.parts=Math.max(0,Math.round(+$('parts').value||0));j.st='done'}
+  if(a==='pay'){ if(arg==='Wallet'&&S.wallet<total(j))S.msg=T('Wallet mein paisa kam hai. Setting mein jodein.','वॉलेट में पैसे कम हैं। सेटिंग में जोड़ें।','Low wallet balance. Add in Settings.');
+    else {if(arg==='Wallet')S.wallet-=total(j);j.method=arg;j.st='paid'} }
+  if(a==='rate'){if(+arg)S.ratings.push(+arg);S.past.unshift({...j,date:new Date().toLocaleDateString('en-IN')});S.job=null;S.num='';photo='';S.coupon=''}
+  if(a==='online')S.online=!S.online;
+  if(a==='verify')S.verified=!S.verified;
+  if(a==='complain'&&$('complaint').value.trim()){S.complaints.unshift($('complaint').value.trim());S.msg='Shikayat darj ho gayi (demo).'}
+  if(a==='add'&&$('num').value.trim())S.fleet.push({num:$('num').value.trim().toUpperCase(),v:$('type').value});
+  if(a==='help'){const f=S.fleet[+arg];S.v=f.v;S.num=f.num;S.tab='Grahak'}
+  if(a==='copy'){const t=el.previousElementSibling; t.select(); navigator.clipboard?.writeText(t.value).then(()=>{S.msg='Message copy ho gaya.';draw()}).catch(()=>{S.msg='Message ko daba kar copy karein.';draw()}); return;}
+  draw(); if(S.msg)scrollTo(0,0);
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='mphone'){S.mechPhone=e.target.value.replace(/\D/g,'');save()}
+  if(e.target.id==='place'){S.place=e.target.value;save()}
+  if(e.target.id==='coupon'){S.coupon=e.target.value.trim().toUpperCase();save()}
+  if(e.target.dataset.rate){S.rates[e.target.dataset.rate]=Math.max(0,+e.target.value||0);save()}
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='coupon')setTimeout(draw,200);
+  if(e.target.id==='photo'&&e.target.files[0]){const r=new FileReader();r.onload=()=>{photo=r.result;draw()};r.readAsDataURL(e.target.files[0])}
+});
+draw();
+</script>
+</body>
+</html>
